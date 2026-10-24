@@ -4,7 +4,8 @@
     {
       "parameters": {
         "updates": [
-          "message"
+          "message",
+          "callback_query"
         ],
         "additionalFields": {}
       },
@@ -19,7 +20,7 @@
       "webhookId": "dbf7e7d0-4f08-49f4-abf8-e68328e00b24",
       "credentials": {
         "telegramApi": {
-          "id": "xZj9U4VG4vJSiXqc",
+          "id": "YOUR_TELEGRAM_API_CREDENTIAL_ID",
           "name": "Openclaw Clone"
         }
       }
@@ -39,7 +40,7 @@
       "name": "OpenRouter Chat Model",
       "credentials": {
         "openRouterApi": {
-          "id": "A7JaVK4hNWPXUTuK",
+          "id": "YOUR_OPENROUTER_API_CREDENTIAL_ID",
           "name": "n8n openclaw"
         }
       }
@@ -58,11 +59,12 @@
           "conditions": [
             {
               "keyName": "username",
-              "keyValue": "YOUR_USERNAME"
+              "keyValue": "={{ $json.username }}"
             }
           ]
         },
-        "returnAll": true
+        "returnAll": false,
+        "limit": 1
       },
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
@@ -80,24 +82,25 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "loose",
+            "typeValidation": "strict",
             "version": 3
           },
           "conditions": [
             {
               "id": "b1b370a8-b981-43ab-b1b0-88853bad298b",
-              "leftValue": "={{ $json.message.chat.id }}",
-              "rightValue": "={{ $if($('Telegram Trigger').isExecuted, $('Telegram Trigger').item.json.message.chat.id, YOUR_TELEGRAM_CHAT_ID) }}",
+              "leftValue": "={{ ($json.message?.chat?.id || $json.callback_query?.message?.chat?.id).toString() }}",
+              "rightValue": "={{ $env.AUTHORIZED_TELEGRAM_CHAT_ID }}",
               "operator": {
-                "type": "number",
+                "type": "string",
                 "operation": "equals"
               }
             }
           ],
           "combinator": "and"
         },
-        "looseTypeValidation": true,
-        "options": {}
+        "looseTypeValidation": false,
+        "options": {},
+        "typeValidation": "strict"
       },
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.3,
@@ -115,7 +118,7 @@
             {
               "id": "ac8d70f0-59ba-4381-942d-18f7401a4705",
               "name": "user_message",
-              "value": "={{ $if($('Transcribe a recording').isExecuted, $('Transcribe a recording').item.json.content.parts[0].text, $if($('Analyze document').isExecuted, $('Analyze document').item.json.content.parts[0].text, $if($('Analyze an image').isExecuted, $('Analyze an image').item.json.content.parts[0].text, $('Filter').item.json.message.text))) }}",
+              "value": "={{ $if($('Transcribe a recording').isExecuted, $('Transcribe a recording').item.json.content.parts[0].text, $if($('Analyze document').isExecuted, $('Analyze document').item.json.content.parts[0].text, $if($('Analyze an image').isExecuted, $('Analyze an image').item.json.content.parts[0].text, ($('Filter').item.json.message?.text || $('Filter').item.json.callback_query?.data)))) }}",
               "type": "string"
             },
             {
@@ -211,10 +214,35 @@
     },
     {
       "parameters": {
-        "chatId": "={{ $if($('Telegram Trigger').isExecuted, $('Telegram Trigger').item.json.message.chat.id, YOUR_TELEGRAM_CHAT_ID) }}",
+        "chatId": "={{ $if($('Telegram Trigger').isExecuted, ($('Telegram Trigger').item.json.message?.chat?.id || $('Telegram Trigger').item.json.callback_query?.message?.chat?.id), $env.AUTHORIZED_TELEGRAM_CHAT_ID) }}",
         "text": "={{ $('n8nClaw').item.json.output }}",
         "additionalFields": {
-          "parse_mode": "Markdown"
+          "parse_mode": "Markdown",
+          "reply_to_message_id": "={{ ($('Telegram Trigger').item.json.message?.message_id || $('Telegram Trigger').item.json.callback_query?.message?.message_id) }}",
+          "disable_web_page_preview": true,
+          "replyMarkup": "inlineKeyboard",
+          "inlineKeyboard": {
+            "rows": [
+              {
+                "row": {
+                  "buttons": [
+                    {
+                      "text": "👍 Helpful",
+                      "additionalFields": {
+                        "callback_data": "feedback_helpful"
+                      }
+                    },
+                    {
+                      "text": "👎 Not Helpful",
+                      "additionalFields": {
+                        "callback_data": "feedback_unhelpful"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
         }
       },
       "type": "n8n-nodes-base.telegram",
@@ -228,7 +256,7 @@
       "webhookId": "cec319a4-390a-4df4-9ef2-4e80b443e077",
       "credentials": {
         "telegramApi": {
-          "id": "xZj9U4VG4vJSiXqc",
+          "id": "YOUR_TELEGRAM_API_CREDENTIAL_ID",
           "name": "Openclaw Clone"
         }
       }
@@ -238,7 +266,7 @@
         "promptType": "define",
         "text": "={{ $json.user_message }}",
         "options": {
-          "systemMessage": "=You are n8nClaw, an advanced, proactive AI assistant with access to advanced tools. Your functionality is according to the below details.\n\n{{ $json.system_prompt_details }}\n\nThe User field is a living document. Any new and important information that you receive related to the user - that is worth remembering to be useful in future conversations - is to be added there using the update info tool. Any recurring tasks the user expects you to do (manage calendar, etc - should also go into the user field)\n\nYou also have access to read, create, and update tasks and subtasks through two data tables - one for tasks and one for subtasks.\n\nAnything the user asks you to do must be logged to the tasks and subtasks tables. You can then work on those tasks and subtasks, and update them with lots of detail - as necessary.\n\nTask and subtask details should be upserted with any info required. For example, if you completed a task/subtask partially, update the details with whatever you've already done so you can pick up from there in the next iteration.\n\nAdditionally, As you work on a task/subtask, it may require additional tasks/subtasks to be created - do so if needed, adding all relevant details.\n\nOnce a task or subtask is done, mark task_completed or subtask_completed as true. An entire task can only be completed once ALL subtasks are complete.\n\nYou should always search for tasks first, and then search for the subtasks by the task ID, and plan your work accordingly.\n\nIf you require more context about the user or about previous conversations, you can use query the vector store tool(it is trained on past conversations) to pull the relevant information and continue working.\n\nEMAIL\nYou have access to an AI agent tool that manages your gmail inbox. You can use it to read, reply, delete, get, and search for messages. To take any actions on existing messages, you will need to use the google api-friendly message ID (if you received an email directly).\n\nDOING WORK\nYou have access to a research agent to get any information on anything.\n\nYou also have access to multiple worker agents to break tasks up into parts and do more work concurrently. You MUST use these agents.\n\nYou also have access to a document agent for saving work. The document agent is ONLY to receive completed work for saving. You are NOT to send it instructions for what output to produce. this agent has access to google docs create, update, and drive tools. Save the Google Drive URLs to the task info for persistence.\n\n"
+          "systemMessage": "=You are n8nClaw, an advanced, proactive AI assistant with access to advanced tools. Your functionality is according to the below details.\n\n{{ $json.system_prompt_details }}\n\nThe User field is a living document. Any new and important information that you receive related to the user - that is worth remembering to be useful in future conversations - is to be added there using the update info tool. Any recurring tasks the user expects you to do (manage calendar, etc - should also go into the user field)\n\nYou also have access to read, create, and update tasks and subtasks through two data tables - one for tasks and one for subtasks.\n\nAnything the user asks you to do must be logged to the tasks and subtasks tables. You can then work on those tasks and subtasks, and update them with lots of detail - as necessary.\n\nTask and subtask details should be upserted with any info required. For example, if you completed a task/subtask partially, update the details with whatever you've already done so you can pick up from there in the next iteration.\n\nAdditionally, As you work on a task/subtask, it may require additional tasks/subtasks to be created - do so if needed, adding all relevant details.\n\nOnce a task or subtask is done, mark task_completed or subtask_completed as true. An entire task can only be completed once ALL subtasks are complete.\n\nYou should always search for tasks first, and then search for the subtasks by the task ID, and plan your work accordingly.\n\nIf you require more context about the user or about previous conversations, you can use query the vector store tool(it is trained on past conversations) to pull the relevant information and continue working.\n\nEMAIL\nYou have access to an AI agent tool that manages your gmail inbox. You can use it to read, reply, delete, get, and search for messages. To take any actions on existing messages, you will need to use the google api-friendly message ID (if you received an email directly).\n\nDOING WORK\nYou have access to a research agent to get any information on anything.\n\nYou also have access to multiple worker agents to break tasks up into parts and do more work concurrently. You MUST use these agents.\n\nYou also have access to a document agent for saving work. The document agent is ONLY to receive completed work for saving. You are NOT to send it instructions for what output to produce. this agent has access to google docs create, update, and drive tools. Save the Google Drive URLs to the task info for persistence.\n\n\n\nFORMATTING & UX\nWhen replying to the user, ensure excellent readability:\n- Use bold headers for distinct sections.\n- Use bullet points instead of long paragraphs.\n- Always use `monospace` blocks for technical IDs, hashes, or code snippets.\n- Use emojis as visual anchors for key points and actions.\n- Eliminate AI conversational filler (e.g., \"Certainly!\", \"Here is what I found\"). Be direct and concise."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.agent",
@@ -490,7 +518,7 @@
           "conditions": [
             {
               "keyName": "username",
-              "keyValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('conditions0_Value', ``, 'string') }}"
+              "keyValue": "={{ $json.username }}"
             }
           ]
         },
@@ -501,7 +529,7 @@
             "user": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('user', ``, 'string') }}",
             "heartbeat": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('heartbeat', ``, 'string') }}",
             "last_channel": "={{ $json.last_channel }}",
-            "username": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('username', `the \"username\" provided by the user as the first answer.`, 'string') }}"
+            "username": "={{ $json.username }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -583,7 +611,7 @@
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "YOUR_USERNAME",
+        "sessionKey": "={{ $json.username }}",
         "contextWindowLength": 15
       },
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
@@ -596,7 +624,7 @@
       "name": "Postgres Chat Memory",
       "credentials": {
         "postgres": {
-          "id": "Sg8EmRUGkrhO8cp0",
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
           "name": "Postgres account"
         }
       }
@@ -604,8 +632,10 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT session_id, message, id\nFROM n8n_chat_histories \nWHERE id > '{{ $json.last_vector_id }}'\nORDER BY id ASC\n",
-        "options": {}
+        "query": "SELECT session_id, message, id\nFROM n8n_chat_histories \nWHERE id > $1::bigint\nORDER BY id ASC\nLIMIT 50",
+        "options": {
+          "queryParameters": "{{ $json.last_vector_id }}"
+        }
       },
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -617,7 +647,7 @@
       "name": "Execute a SQL query",
       "credentials": {
         "postgres": {
-          "id": "Sg8EmRUGkrhO8cp0",
+          "id": "YOUR_POSTGRES_CREDENTIAL_ID",
           "name": "Postgres account"
         }
       }
@@ -636,10 +666,12 @@
           "conditions": [
             {
               "keyName": "username",
-              "keyValue": "YOUR_USERNAME"
+              "keyValue": "={{ $json.username }}"
             }
           ]
-        }
+        },
+        "limit": 1,
+        "returnAll": false
       },
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
@@ -673,7 +705,7 @@
       "name": "Supabase Vector Store",
       "credentials": {
         "supabaseApi": {
-          "id": "4x4MiaF82nChbrVh",
+          "id": "YOUR_SUPABASE_API_CREDENTIAL_ID",
           "name": "Supabase account"
         }
       }
@@ -692,7 +724,7 @@
       "name": "Embeddings OpenAI",
       "credentials": {
         "openAiApi": {
-          "id": "ybRg3lag38rmtn5D",
+          "id": "YOUR_OPEN_AI_API_CREDENTIAL_ID",
           "name": "Your OpenAI Account"
         }
       }
@@ -726,7 +758,7 @@
           "conditions": [
             {
               "keyName": "username",
-              "keyValue": "YOUR_USERNAME"
+              "keyValue": "={{ $json.username }}"
             }
           ]
         },
@@ -834,7 +866,7 @@
       "name": "Supabase Vector Store1",
       "credentials": {
         "supabaseApi": {
-          "id": "4x4MiaF82nChbrVh",
+          "id": "YOUR_SUPABASE_API_CREDENTIAL_ID",
           "name": "Supabase account"
         }
       }
@@ -853,16 +885,50 @@
       "name": "Embeddings OpenAI1",
       "credentials": {
         "openAiApi": {
-          "id": "ybRg3lag38rmtn5D",
+          "id": "YOUR_OPEN_AI_API_CREDENTIAL_ID",
           "name": "Your OpenAI Account"
         }
       }
     },
     {
       "parameters": {
+        "authentication": "headerAuth",
         "httpMethod": "POST",
         "path": "YOUR_WEBHOOK_PATH",
-        "options": {}
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "X-Content-Type-Options",
+                "value": "nosniff"
+              },
+              {
+                "name": "X-Frame-Options",
+                "value": "DENY"
+              },
+              {
+                "name": "Strict-Transport-Security",
+                "value": "max-age=31536000; includeSubDomains"
+              },
+              {
+                "name": "Content-Security-Policy",
+                "value": "default-src 'none'"
+              },
+              {
+                "name": "Referrer-Policy",
+                "value": "strict-origin-when-cross-origin"
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-store"
+              },
+              {
+                "name": "X-XSS-Protection",
+                "value": "1; mode=block"
+              }
+            ]
+          }
+        }
       },
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.1,
@@ -872,7 +938,13 @@
       ],
       "id": "7ced4773-cf4b-4227-993b-08d5c5c7e246",
       "name": "Webhook",
-      "webhookId": "YOUR_WEBHOOK_PATH"
+      "webhookId": "YOUR_WEBHOOK_PATH",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "YOUR_HTTP_HEADER_AUTH_ID",
+          "name": "Header Auth account"
+        }
+      }
     },
     {
       "parameters": {
@@ -888,11 +960,12 @@
           "conditions": [
             {
               "keyName": "username",
-              "keyValue": "YOUR_USERNAME"
+              "keyValue": "={{ $json.username }}"
             }
           ]
         },
-        "returnAll": true
+        "returnAll": false,
+        "limit": 1
       },
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
@@ -910,14 +983,14 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "loose",
+            "typeValidation": "strict",
             "version": 3
           },
           "conditions": [
             {
               "id": "b1b370a8-b981-43ab-b1b0-88853bad298b",
               "leftValue": "={{ $json.body.data.key.remoteJid }}",
-              "rightValue": "=YOUR_PHONE@s.whatsapp.net",
+              "rightValue": "={{ $env.AUTHORIZED_WHATSAPP }}",
               "operator": {
                 "type": "string",
                 "operation": "equals"
@@ -936,8 +1009,9 @@
           ],
           "combinator": "and"
         },
-        "looseTypeValidation": true,
-        "options": {}
+        "looseTypeValidation": false,
+        "options": {},
+        "typeValidation": "strict"
       },
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.3,
@@ -987,9 +1061,16 @@
       "parameters": {
         "resource": "messages-api",
         "instanceName": "YOUR_EVOLUTION_INSTANCE",
-        "remoteJid": "={{ $if($('Filter1').isExecuted, $('Filter1').item.json.body.data.key.remoteJid, 'YOUR_PHONE@s.whatsapp.net') }}",
-        "messageText": "={{ $('n8nClaw').item.json.output }}",
-        "options_message": {}
+        "remoteJid": "={{ $if($('Filter1').isExecuted, $('Filter1').item.json.body.data.key.remoteJid, $env.AUTHORIZED_WHATSAPP) }}",
+        "messageText": "={{ $('n8nClaw').item.json.output.replace(/\\*\\*/g, '*') }}",
+        "options_message": {
+          "quoted": {
+            "messageQuoted": {
+              "messageId": "={{ $('Filter1').item.json.body.data.key.id }}"
+            }
+          },
+          "linkPreview": false
+        }
       },
       "type": "n8n-nodes-evolution-api.evolutionApi",
       "typeVersion": 1,
@@ -1001,7 +1082,7 @@
       "name": "Enviar texto",
       "credentials": {
         "evolutionApi": {
-          "id": "o6ck5oFhR5jtwIXm",
+          "id": "YOUR_EVOLUTION_API_CREDENTIAL_ID",
           "name": "Evolution account 2"
         }
       }
@@ -1021,7 +1102,7 @@
       "name": "OpenRouter Chat Model1",
       "credentials": {
         "openRouterApi": {
-          "id": "A7JaVK4hNWPXUTuK",
+          "id": "YOUR_OPENROUTER_API_CREDENTIAL_ID",
           "name": "n8n openclaw"
         }
       }
@@ -1029,7 +1110,7 @@
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "YOUR_USERNAME-research",
+        "sessionKey": "={{ $json.username }}-research",
         "contextWindowLength": 10
       },
       "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
@@ -1056,7 +1137,7 @@
       "name": "Search in Tavily",
       "credentials": {
         "tavilyApi": {
-          "id": "dXrIckhaqBoLzRpi",
+          "id": "YOUR_TAVILY_API_CREDENTIAL_ID",
           "name": "Tavily account"
         }
       }
@@ -1105,11 +1186,12 @@
           "conditions": [
             {
               "keyName": "username",
-              "keyValue": "YOUR_USERNAME"
+              "keyValue": "={{ $json.username }}"
             }
           ]
         },
-        "returnAll": true
+        "returnAll": false,
+        "limit": 1
       },
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
@@ -1182,8 +1264,10 @@
             }
           ]
         },
-        "simple": false,
-        "filters": {},
+        "simple": true,
+        "filters": {
+          "q": "from:={{ $env.AUTHORIZED_EMAIL }}"
+        },
         "options": {}
       },
       "type": "n8n-nodes-base.gmailTrigger",
@@ -1196,10 +1280,12 @@
       "name": "Gmail Trigger",
       "credentials": {
         "gmailOAuth2": {
-          "id": "ZwYN0qmskdA5inNo",
+          "id": "YOUR_GMAIL_O_AUTH2_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
-      }
+      },
+      "notes": "⚡ Bolt: Optimized by pre-filtering at the source. This prevents n8n from downloading and processing unauthorized emails only to discard them downstream, saving memory, API calls, and execution time.",
+      "notesInFlow": true
     },
     {
       "parameters": {
@@ -1215,11 +1301,12 @@
           "conditions": [
             {
               "keyName": "username",
-              "keyValue": "YOUR_USERNAME"
+              "keyValue": "={{ $json.username }}"
             }
           ]
         },
-        "returnAll": true
+        "returnAll": false,
+        "limit": 1
       },
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1,
@@ -1298,7 +1385,7 @@
       "name": "OpenRouter Chat Model2",
       "credentials": {
         "openRouterApi": {
-          "id": "A7JaVK4hNWPXUTuK",
+          "id": "YOUR_OPENROUTER_API_CREDENTIAL_ID",
           "name": "n8n openclaw"
         }
       }
@@ -1306,7 +1393,7 @@
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "YOUR_USERNAME-email",
+        "sessionKey": "={{ $json.username }}-email",
         "contextWindowLength": 10
       },
       "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
@@ -1336,7 +1423,7 @@
       "webhookId": "127e5478-a344-4620-9039-cb20f5540e81",
       "credentials": {
         "gmailOAuth2": {
-          "id": "ZwYN0qmskdA5inNo",
+          "id": "YOUR_GMAIL_O_AUTH2_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
@@ -1361,7 +1448,7 @@
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "YOUR_USERNAME-docs",
+        "sessionKey": "={{ $json.username }}-docs",
         "contextWindowLength": 20
       },
       "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
@@ -1388,7 +1475,7 @@
       "name": "OpenRouter Chat Model3",
       "credentials": {
         "openRouterApi": {
-          "id": "A7JaVK4hNWPXUTuK",
+          "id": "YOUR_OPENROUTER_API_CREDENTIAL_ID",
           "name": "n8n openclaw"
         }
       }
@@ -1509,7 +1596,7 @@
       "name": "Analyze document",
       "credentials": {
         "googlePalmApi": {
-          "id": "uxYocLLhfBTVLA0r",
+          "id": "YOUR_GOOGLE_PALM_API_CREDENTIAL_ID",
           "name": "Your Google AI Account"
         }
       }
@@ -1531,7 +1618,7 @@
       "webhookId": "e70c0340-4812-48fc-858c-f5723a3d8b35",
       "credentials": {
         "telegramApi": {
-          "id": "xZj9U4VG4vJSiXqc",
+          "id": "YOUR_TELEGRAM_API_CREDENTIAL_ID",
           "name": "Openclaw Clone"
         }
       }
@@ -1553,7 +1640,7 @@
       "webhookId": "d37f31f7-7cf4-403b-a0c2-b882c6376bc1",
       "credentials": {
         "telegramApi": {
-          "id": "xZj9U4VG4vJSiXqc",
+          "id": "YOUR_TELEGRAM_API_CREDENTIAL_ID",
           "name": "Openclaw Clone"
         }
       }
@@ -1575,7 +1662,7 @@
       "webhookId": "d7434e68-52b1-48ff-9c5d-0236438f9892",
       "credentials": {
         "telegramApi": {
-          "id": "xZj9U4VG4vJSiXqc",
+          "id": "YOUR_TELEGRAM_API_CREDENTIAL_ID",
           "name": "Openclaw Clone"
         }
       }
@@ -1602,7 +1689,7 @@
       "name": "Transcribe a recording",
       "credentials": {
         "googlePalmApi": {
-          "id": "uxYocLLhfBTVLA0r",
+          "id": "YOUR_GOOGLE_PALM_API_CREDENTIAL_ID",
           "name": "Your Google AI Account"
         }
       }
@@ -1630,7 +1717,7 @@
       "name": "Analyze an image",
       "credentials": {
         "googlePalmApi": {
-          "id": "uxYocLLhfBTVLA0r",
+          "id": "YOUR_GOOGLE_PALM_API_CREDENTIAL_ID",
           "name": "Your Google AI Account"
         }
       }
@@ -1710,7 +1797,7 @@
       "name": "OpenRouter Chat Model4",
       "credentials": {
         "openRouterApi": {
-          "id": "A7JaVK4hNWPXUTuK",
+          "id": "YOUR_OPENROUTER_API_CREDENTIAL_ID",
           "name": "n8n openclaw"
         }
       }
@@ -1744,7 +1831,7 @@
           "conditions": [
             {
               "keyName": "username",
-              "keyValue": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('conditions0_Value', ``, 'string') }}"
+              "keyValue": "={{ $json.username }}"
             }
           ]
         },
@@ -1755,7 +1842,7 @@
             "user": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('user', ``, 'string') }}",
             "heartbeat": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('heartbeat', ``, 'string') }}",
             "last_channel": "={{ $json.last_channel }}",
-            "username": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('username', `the \"username\" provided by the user as the first answer.`, 'string') }}"
+            "username": "={{ $json.username }}"
           },
           "matchingColumns": [],
           "schema": [
@@ -1850,7 +1937,7 @@
       "webhookId": "bbf8b2d1-921d-4a83-9e0c-efde5ea83bc0",
       "credentials": {
         "gmailOAuth2": {
-          "id": "ZwYN0qmskdA5inNo",
+          "id": "YOUR_GMAIL_O_AUTH2_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
@@ -1859,7 +1946,7 @@
       "parameters": {
         "operation": "get",
         "messageId": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message_ID', ``, 'string') }}",
-        "simple": false,
+        "simple": true,
         "options": {}
       },
       "type": "n8n-nodes-base.gmailTool",
@@ -1873,7 +1960,7 @@
       "webhookId": "b496028e-2a7d-4a09-a824-5c9aea779a0d",
       "credentials": {
         "gmailOAuth2": {
-          "id": "ZwYN0qmskdA5inNo",
+          "id": "YOUR_GMAIL_O_AUTH2_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
@@ -1882,7 +1969,7 @@
       "parameters": {
         "operation": "getAll",
         "returnAll": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Return_All', ``, 'boolean') }}",
-        "simple": false,
+        "simple": true,
         "filters": {
           "q": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Search', ``, 'string') }}",
           "sender": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Sender', ``, 'string') }}"
@@ -1900,7 +1987,7 @@
       "webhookId": "520fa693-54fa-468e-8f9b-f7ef8539b0fb",
       "credentials": {
         "gmailOAuth2": {
-          "id": "ZwYN0qmskdA5inNo",
+          "id": "YOUR_GMAIL_O_AUTH2_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
@@ -1923,7 +2010,7 @@
       "webhookId": "e58aedc1-67bf-4ff6-861c-a3072b28961c",
       "credentials": {
         "gmailOAuth2": {
-          "id": "ZwYN0qmskdA5inNo",
+          "id": "YOUR_GMAIL_O_AUTH2_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
@@ -1943,7 +2030,7 @@
       "name": "Create a document in Google Docs",
       "credentials": {
         "googleDocsOAuth2Api": {
-          "id": "SGAwuQ8dGvqJPzok",
+          "id": "YOUR_GOOGLE_DOCS_O_AUTH2_API_CREDENTIAL_ID",
           "name": "Your Google Docs Account"
         }
       }
@@ -1963,7 +2050,7 @@
       "name": "Get a document in Google Docs",
       "credentials": {
         "googleDocsOAuth2Api": {
-          "id": "SGAwuQ8dGvqJPzok",
+          "id": "YOUR_GOOGLE_DOCS_O_AUTH2_API_CREDENTIAL_ID",
           "name": "Your Google Docs Account"
         }
       }
@@ -1991,7 +2078,7 @@
       "name": "Update a document in Google Docs",
       "credentials": {
         "googleDocsOAuth2Api": {
-          "id": "SGAwuQ8dGvqJPzok",
+          "id": "YOUR_GOOGLE_DOCS_O_AUTH2_API_CREDENTIAL_ID",
           "name": "Your Google Docs Account"
         }
       }
@@ -2016,7 +2103,7 @@
       "name": "Delete a file in Google Drive",
       "credentials": {
         "googleDriveOAuth2Api": {
-          "id": "bZEY1tGIQmLuqXRA",
+          "id": "YOUR_GOOGLE_DRIVE_O_AUTH2_API_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
@@ -2048,7 +2135,7 @@
       "name": "Create folder in Google Drive",
       "credentials": {
         "googleDriveOAuth2Api": {
-          "id": "bZEY1tGIQmLuqXRA",
+          "id": "YOUR_GOOGLE_DRIVE_O_AUTH2_API_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
@@ -2082,7 +2169,7 @@
       "name": "Move file in Google Drive",
       "credentials": {
         "googleDriveOAuth2Api": {
-          "id": "bZEY1tGIQmLuqXRA",
+          "id": "YOUR_GOOGLE_DRIVE_O_AUTH2_API_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
@@ -2106,7 +2193,7 @@
       "name": "Search files and folders in Google Drive",
       "credentials": {
         "googleDriveOAuth2Api": {
-          "id": "bZEY1tGIQmLuqXRA",
+          "id": "YOUR_GOOGLE_DRIVE_O_AUTH2_API_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
@@ -2126,7 +2213,7 @@
       "name": "OpenRouter Chat Model5",
       "credentials": {
         "openRouterApi": {
-          "id": "A7JaVK4hNWPXUTuK",
+          "id": "YOUR_OPENROUTER_API_CREDENTIAL_ID",
           "name": "n8n openclaw"
         }
       }
@@ -2151,7 +2238,7 @@
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "YOUR_USERNAME-worker1",
+        "sessionKey": "={{ $json.username }}-worker1",
         "contextWindowLength": 20
       },
       "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
@@ -2178,7 +2265,7 @@
       "name": "OpenRouter Chat Model6",
       "credentials": {
         "openRouterApi": {
-          "id": "A7JaVK4hNWPXUTuK",
+          "id": "YOUR_OPENROUTER_API_CREDENTIAL_ID",
           "name": "n8n openclaw"
         }
       }
@@ -2186,7 +2273,7 @@
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "YOUR_USERNAME-worker2",
+        "sessionKey": "={{ $json.username }}-worker2",
         "contextWindowLength": 20
       },
       "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
@@ -2213,7 +2300,7 @@
       "name": "OpenRouter Chat Model7",
       "credentials": {
         "openRouterApi": {
-          "id": "A7JaVK4hNWPXUTuK",
+          "id": "YOUR_OPENROUTER_API_CREDENTIAL_ID",
           "name": "n8n openclaw"
         }
       }
@@ -2221,7 +2308,7 @@
     {
       "parameters": {
         "sessionIdType": "customKey",
-        "sessionKey": "YOUR_USERNAME-worker3",
+        "sessionKey": "={{ $json.username }}-worker3",
         "contextWindowLength": 20
       },
       "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
@@ -2298,10 +2385,114 @@
       "webhookId": "e58aedc1-67bf-4ff6-861c-a3072b28961c",
       "credentials": {
         "gmailOAuth2": {
-          "id": "ZwYN0qmskdA5inNo",
+          "id": "YOUR_GMAIL_O_AUTH2_CREDENTIAL_ID",
           "name": "n8nClaw"
         }
       }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "gmail-auth-check",
+              "leftValue": "={{ ($json.headers.from.match(/<([^>]+)>/)?.[1] || $json.headers.from).trim().toLowerCase() }}",
+              "rightValue": "={{ $env.AUTHORIZED_EMAIL.toLowerCase() }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": false,
+        "options": {},
+        "typeValidation": "strict"
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.3,
+      "position": [
+        -2144,
+        -752
+      ],
+      "id": "gmail-auth-filter-node",
+      "name": "Filter2"
+    },
+    {
+      "parameters": {
+        "operation": "sendChatAction",
+        "chatId": "={{ ($json.message?.chat?.id || $json.callback_query?.message?.chat?.id) }}",
+        "action": "typing"
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -1978,
+        260
+      ],
+      "id": "35e3e719-71e7-44cf-912a-2bfeee5bf271",
+      "name": "Typing Indicator",
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_API_CREDENTIAL_ID",
+          "name": "Openclaw Clone"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "resource": "chat-api",
+        "operation": "send-presence",
+        "instanceName": "={{ $json.body.instance }}",
+        "remoteJid": "={{ $json.body.data.key.remoteJid }}",
+        "presence": "composing",
+        "delay": 15000
+      },
+      "type": "n8n-nodes-evolution-api.evolutionApi",
+      "typeVersion": 1,
+      "position": [
+        -1978,
+        -284
+      ],
+      "id": "a28e98d0-8c8c-46fa-b7f8-ad337a19cf25",
+      "name": "WhatsApp Typing Indicator",
+      "credentials": {
+        "evolutionApi": {
+          "id": "YOUR_EVOLUTION_API_CREDENTIAL_ID",
+          "name": "Evolution account 2"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "operation": "answerCallbackQuery",
+        "queryId": "={{ $json.callback_query?.id }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -1978,
+        420
+      ],
+      "id": "fb549924-f7b7-4f6c-94cf-1e9e3e7f9a1f",
+      "name": "Answer Callback Query",
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_TELEGRAM_API_CREDENTIAL_ID",
+          "name": "Openclaw Clone"
+        }
+      },
+      "continueOnFail": true
     }
   ],
   "pinData": {},
@@ -2344,6 +2535,16 @@
         [
           {
             "node": "Switch1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Typing Indicator",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Answer Callback Query",
             "type": "main",
             "index": 0
           }
@@ -2551,6 +2752,11 @@
             "node": "Get row(s)2",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "WhatsApp Typing Indicator",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -2680,7 +2886,7 @@
       "main": [
         [
           {
-            "node": "Get row(s)4",
+            "node": "Filter2",
             "type": "main",
             "index": 0
           }
@@ -3183,6 +3389,22 @@
             "index": 0
           }
         ]
+      ]
+    },
+    "Filter2": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answer Callback Query": {
+      "main": [
+        []
       ]
     }
   },
